@@ -1,0 +1,77 @@
+# zshrc —— 交互式 zsh 配置，由 ~/.config/zsh/.zshrc 加载。
+
+# 1. vi 模式（插件会读 $KEYMAP，放最前）
+bindkey -v
+
+# 2. 补全
+[[ -d $XDG_CACHE_HOME ]] || mkdir -p "$XDG_CACHE_HOME"
+typeset -U fpath
+fpath=("$XDG_DATA_HOME/sheldon/repos/github.com/zsh-users/zsh-completions/src"(N/) $fpath)
+zmodload -F zsh/stat b:zstat
+zmodload zsh/datetime
+autoload -Uz compinit
+_zcompdump="$XDG_CACHE_HOME/zcompdump"
+# 每天一次完整检查，其余时间信任 dump（省约 8ms）
+if [[ -s $_zcompdump ]] && zstat -A _zmtime +mtime -- "$_zcompdump" 2>/dev/null \
+   && (( EPOCHSECONDS - _zmtime[1] < 86400 )); then
+    compinit -C -d "$_zcompdump"
+else
+    compinit -d "$_zcompdump"
+fi
+
+# 3. 插件（sheldon）：缓存输出，plugins.toml 更新才重新生成
+_sheldon_cache="$XDG_CACHE_HOME/sheldon.zsh"
+_sheldon_toml="$XDG_CONFIG_HOME/sheldon/plugins.toml"
+if [[ ! -s $_sheldon_cache || $_sheldon_cache -ot $_sheldon_toml ]] && (( $+commands[sheldon] )); then
+    if sheldon source > "$_sheldon_cache.tmp" 2>/dev/null && [[ -s $_sheldon_cache.tmp ]]; then
+        mv -f "$_sheldon_cache.tmp" "$_sheldon_cache"
+    else
+        rm -f "$_sheldon_cache.tmp"
+    fi
+fi
+[[ -s $_sheldon_cache ]] && source "$_sheldon_cache"
+
+# 4. 选项 / 历史 / 提示符
+setopt MENU_COMPLETE COMPLETE_ALIASES COMPLETE_IN_WORD \
+       HIST_SAVE_NO_DUPS HIST_IGNORE_SPACE HIST_IGNORE_ALL_DUPS \
+       INTERACTIVE_COMMENTS SHARE_HISTORY
+HISTSIZE=100000 SAVEHIST=100000
+KEYTIMEOUT=1
+PROMPT='%B%F{green}%1~ %f%b'
+
+[[ -n $LS_COLORS ]] && zstyle ':completion:*' list-colors ${(s.:.)LS_COLORS}
+zstyle ':completion:*:descriptions' format '%F{yellow}%d%f'
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|=*' 'l:|=* r:|=*'
+
+# 5. 别名
+[[ -f $XDG_CONFIG_HOME/shell/aliases ]] && source "$XDG_CONFIG_HOME/shell/aliases"
+
+# 6. 按键
+bindkey '^[[3~' delete-char
+bindkey -M vicmd '^[[3~' delete-char
+bindkey '^?' backward-delete-char
+bindkey '^[[Z' reverse-menu-complete
+bindkey '^[[A' history-substring-search-up
+bindkey '^[[B' history-substring-search-down
+bindkey -M vicmd 'k' history-substring-search-up
+bindkey -M vicmd 'j' history-substring-search-down
+
+# 7. Ctrl-L：内容进回滚缓冲，而不是清屏
+scroll-and-clear-screen() {
+    repeat ${LINES:-24} print
+    zle clear-screen
+}
+zle -N scroll-and-clear-screen
+bindkey '^l' scroll-and-clear-screen
+
+# 8. 命令未找到提示
+[[ -f /usr/share/doc/pkgfile/command-not-found.zsh ]] && source /usr/share/doc/pkgfile/command-not-found.zsh
+
+# 9. foot 的 OSC 133 提示符标记
+autoload -Uz add-zsh-hook
+foot_precmd() { print -n "\e]133;D\e\\"; print -Pn "\e]133;A\e\\" }
+foot_preexec() { print -n "\e]133;C\e\\" }
+add-zsh-hook precmd foot_precmd
+add-zsh-hook preexec foot_preexec
+
+unset _zcompdump _zmtime _sheldon_cache _sheldon_toml

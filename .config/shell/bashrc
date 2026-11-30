@@ -1,0 +1,18 @@
+# bashrc —— bash 备用配置（日常用 zsh），保持最小：环境 + 历史 + 别名。
+. "${XDG_CONFIG_HOME:-$HOME/.config}/shell/profile"
+
+# 非交互 shell 到此为止
+[[ $- == *i* ]] || return
+
+HISTSIZE=100000 HISTFILESIZE=200000
+HISTCONTROL=ignoreboth:erasedups
+shopt -s histappend checkwinsize
+# 提示符出现就落盘，崩溃最多丢一条
+[[ ${PROMPT_COMMAND-} == *"history -a"* ]] || PROMPT_COMMAND="history -a${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+PS1='\[\e[32m\]\W\[\e[0m\] '
+
+# 非登录交互 bash 读不到 /etc/bash.bashrc，显式加载补全（未安装则跳过）
+[[ -f /usr/share/bash-completion/bash_completion ]] && source /usr/share/bash-completion/bash_completion
+[[ -f /etc/bash_completion ]] && source /etc/bash_completion
+
+[[ -f $XDG_CONFIG_HOME/shell/aliases ]] && source "$XDG_CONFIG_HOME/shell/aliases"

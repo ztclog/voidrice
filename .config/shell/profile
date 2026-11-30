@@ -1,78 +1,94 @@
-#!/bin/sh
-# Default programs
+# profile —— bash / zsh 共用环境变量。只赋值和 export，不调用外部命令。
+# 加载方：~/.config/zsh/.zshenv（所有 zsh）、~/.bashrc（交互 bash）。
+# 重复加载安全：已加载就直接返回。
+
+[ -n "${SHELL_PROFILE_LOADED-}" ] && return 0
+SHELL_PROFILE_LOADED=1
+
+# XDG 目录（后面路径都相对它们）
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+
+# 默认程序
 export PAGER="less"
 export EDITOR="nvim"
 export TERMINAL="foot"
 export BROWSER="firefox"
 
-# Color output
-export GROFF_NO_SGR=1	# colorize manpage
+# 颜色
+export GROFF_NO_SGR=1
 export LESS="RIK"
-export LESS_TERMCAP_mb=$(tput bold; tput setaf 1)
-export LESS_TERMCAP_md=$(tput bold; tput setaf 6)
-export LESS_TERMCAP_me=$(tput sgr0)
-export LESS_TERMCAP_so=$(tput bold; tput setaf 3; tput setab 4)
-export LESS_TERMCAP_se=$(tput sgr0)
-export LESS_TERMCAP_us=$(tput bold; tput setaf 2)
-export LESS_TERMCAP_ue=$(tput sgr0)
+export LESS_TERMCAP_mb=$'\e[1;31m'
+export LESS_TERMCAP_md=$'\e[1;36m'
+export LESS_TERMCAP_me=$'\e[0m'
+export LESS_TERMCAP_so=$'\e[01;44;33m'
+export LESS_TERMCAP_se=$'\e[0m'
+export LESS_TERMCAP_us=$'\e[1;32m'
+export LESS_TERMCAP_ue=$'\e[0m'
+# less 里用 highlight 给源码上色
 export LESSOPEN="| /usr/bin/highlight -O ansi %s 2>/dev/null"
 
-# ~/ Clean-up
-export XDG_CACHE_HOME="$HOME/.cache"
-export XDG_CONFIG_HOME="$HOME/.config"
-export XDG_DATA_HOME="$HOME/.local/share"
-export XDG_STATE_HOME="$HOME/.local/state"
+# dotfile 收进 XDG
+export CUDA_CACHE_PATH="$XDG_CACHE_HOME/nv"
+export ZDOTDIR="$XDG_CONFIG_HOME/zsh"
+export CODEX_HOME="$XDG_CONFIG_HOME/codex"
+export WGETRC="$XDG_CONFIG_HOME/wget/wgetrc"
+export XINITRC="$XDG_CONFIG_HOME/x11/xinitrc"
+export ODBCINI="$XDG_CONFIG_HOME/odbc/odbc.ini"
+export INPUTRC="$XDG_CONFIG_HOME/shell/inputrc"
+export TS3_CONFIG_DIR="$XDG_CONFIG_HOME/ts3client"
+export GTK2_RC_FILES="$XDG_CONFIG_HOME/gtk-2.0/gtkrc-2.0"
+export NPM_CONFIG_USERCONFIG="$XDG_CONFIG_HOME/npm/npmrc"
 
-export CUDA_CACHE_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/nv"
+export W3M_DIR="$XDG_DATA_HOME/w3m"
+export DSH_HOME="$XDG_DATA_HOME/dsh"
+export GNUPGHOME="$XDG_DATA_HOME/gnupg"
+export CARGO_HOME="$XDG_DATA_HOME/cargo"
+export WINEPREFIX="$XDG_DATA_HOME/wineprefix"
+export WECHAT_DATA_DIR="$XDG_DATA_HOME/WeChat_Data"
 
-export ZDOTDIR="${XDG_CONFIG_HOME:-$HOME/.config}/zsh"
-export CODEX_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/codex"
-export WGETRC="${XDG_CONFIG_HOME:-$HOME/.config}/wget/wgetrc"
-export XINITRC="${XDG_CONFIG_HOME:-$HOME/.config}/x11/xinitrc"
-export ODBCINI="${XDG_CONFIG_HOME:-$HOME/.config}/odbc/odbc.ini"
-export INPUTRC="${XDG_CONFIG_HOME:-$HOME/.config}/shell/inputrc"
-export TS3_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ts3client"
-export GTK2_RC_FILES="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-2.0/gtkrc-2.0"
-export NPM_CONFIG_USERCONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/npm/npmrc"
+export TEXMFHOME="$XDG_DATA_HOME/texmf"
+export TEXMFVAR="$XDG_CACHE_HOME/texlive/texmf-var"
+export TEXMFCONFIG="$XDG_CONFIG_HOME/texlive/texmf-config"
 
-export W3M_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/w3m"
-export DSH_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/dsh"
-export GNUPGHOME="${XDG_DATA_HOME:-$HOME/.local/share}/gnupg"
-export CARGO_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/cargo"
-export HISTFILE="${XDG_DATA_HOME:-$HOME/.local/share}/history"
-export WINEPREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/wineprefix"
-export WECHAT_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/WeChat_Data"
+# 历史文件：zsh 与 bash 格式、加锁方式不同，分开写避免写坏
+case "${ZSH_VERSION:+z}${BASH_VERSION:+b}" in
+    z) export HISTFILE="$XDG_DATA_HOME/history.zsh" ;;
+    b) export HISTFILE="$XDG_DATA_HOME/history.bash" ;;
+    *) export HISTFILE="$XDG_DATA_HOME/history" ;;
+esac
 
-# export XAUTHORITY="$XDG_RUNTIME_DIR/Xauthority"
-
-export TEXMFHOME="${XDG_DATA_HOME:-$HOME/.local/share}/texmf"
-export TEXMFVAR="${XDG_CACHE_HOME:-$HOME/.cache}/texlive/texmf-var"
-export TEXMFCONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/texlive/texmf-config"
-
-# Other program settings
-export KEYTIMEOUT=1
-export XCURSOR_SIZE=24						# to dismiss imv 5.0.0 warnings on wayland
-export GDK_SCALE="1.0"						# GTK Hidpi
-# export WINEARCH="win32"
-export MOZ_USE_XINPUT2="1"					# Mozilla smooth scrolling/touchpads.
-export QT_SCALE_FACTOR="1.0"					# Qt Hidpi
-export QT_QPA_PLATFORMTHEME="gtk2"				# Have QT use Gtk2 theme.
+# 会话 / 缩放相关
+export XCURSOR_SIZE=24
+export GDK_SCALE="1.0"
+export MOZ_USE_XINPUT2="1"
+export QT_SCALE_FACTOR="1.0"
+export QT_QPA_PLATFORMTHEME="gtk2"
 export WECHAT_IME_WORKAROUND="fcitx"
 export TELEGRAM_DESKTOP_UI_FONT="Sans"
 export BEMENU_OPTS="--fn 'monospace 16'"
-export STEAM_FORCE_DESKTOPUI_SCALING="1.0"			# Steam Hidpi
+export STEAM_FORCE_DESKTOPUI_SCALING="1.0"
 export TELEGRAM_DESKTOP_UI_FONT_MONO="Monospace"
 export TELEGRAM_DESKTOP_UI_FONT_BOLD_STYLE="Serif"
-export FREETYPE_PROPERTIES="truetype:interpreter-version=35"	# Uses FreeType to render fonts for wine
+export FREETYPE_PROPERTIES="truetype:interpreter-version=35"
 
-# Firfox & Qt native wayland
-[ "$XDG_SESSION_TYPE" = "wayland" ] && export MOZ_ENABLE_WAYLAND="1" &&	export QT_QPA_PLATFORM="wayland" 
+# Wayland 会话（case 是关键字，不查 [ 命令）
+case "${XDG_SESSION_TYPE-}" in
+    wayland) export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM=wayland ;;
+esac
 
-[ -f "$XINITRC" ] && alias startx="startx $XINITRC"		# Use $XINITRC variable if file exists.
-[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/shell/aliasrc" ] && source "${XDG_CONFIG_HOME:-$HOME/.config}/shell/aliasrc" # Load aliases
-
-# PATH settings must be placed at last part
-[ -d "$CARGO_HOME/bin" ] && export PATH="$PATH:$CARGO_HOME/bin"
-[ -d "$HOME/.local/share/npm/bin" ] && export PATH="$PATH:$HOME/.local/share/npm/bin"
-[ -d "$HOME/.local/bin" ] && export PATH="$PATH:$(find ~/.local/bin -type d | paste -sd ':' -)"
-export PATH="$(echo $PATH | tr ':' '\n' | awk '!x[$0]++' | paste -sd ':' -)"
+# PATH：纯内建前置，判重，不 fork。每次前置都排到最前，所以按最终顺序倒着调
+PATH=${PATH:-/usr/local/bin:/usr/bin:/bin}
+path_prepend() {
+    case ":$PATH:" in
+        *":$1:"*) ;;
+        *) PATH="$1:$PATH" ;;
+    esac
+}
+[ -d "$CARGO_HOME/bin" ] && path_prepend "$CARGO_HOME/bin"
+[ -d "$XDG_DATA_HOME/npm/bin" ] && path_prepend "$XDG_DATA_HOME/npm/bin"
+path_prepend "$HOME/.local/bin"
+export PATH
+unset -f path_prepend

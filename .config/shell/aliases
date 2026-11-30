@@ -1,0 +1,35 @@
+# aliases —— 交互式别名，zsh / bash 共用，只在交互 shell 加载。
+
+# 编辑器
+command -v nvim >/dev/null 2>&1 && alias vim=nvim vimdiff='nvim -d'
+
+# 目录跳转
+alias cfg='cd "$XDG_CONFIG_HOME" && ls'
+alias clo='cd "$HOME/.local/bin" && ls'
+
+# 只在终端上色，管道/重定向保持纯文本
+alias ip='ip -c'
+alias grep='grep --color=auto'
+alias ls='ls -hN --color=auto --group-directories-first'
+command -v bat >/dev/null 2>&1 && alias cat='bat --style=plain --paging=never --color=auto'
+
+# 短命令
+alias cl='clear'
+alias l='ls -al'
+alias la='ls -a'
+alias ll='ls -al'
+command -v lazygit >/dev/null 2>&1 && alias lg='lazygit'
+command -v fastfetch >/dev/null 2>&1 && command -v lolcat >/dev/null 2>&1 && alias nl='fastfetch | lolcat'
+
+# 文件操作加提示
+alias cp='cp -iv'
+alias mv='mv -iv'
+alias rm='rm -vI'
+alias mkd='mkdir -pv'
+
+# 安静一点
+alias ffmpeg='ffmpeg -hide_banner'
+alias ffprobe='ffprobe -hide_banner'
+
+# X
+[ -f "$XINITRC" ] && alias startx="startx $XINITRC"
