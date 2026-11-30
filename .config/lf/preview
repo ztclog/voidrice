@@ -26,6 +26,13 @@ sixel() { # 文件 列 行：chafa 的 sixel 输出缓存，重看直接 cat
 	cat "$c"
 }
 
+hl() { # 文本预览：正常高亮失败时退回纯文本（highlight 对「目录名带点 + 无扩展名 + 无 shebang」会报
+	# Undefined language definition，例如 ~/.config/lf/lfrc）
+	highlight -O ansi --line-range=1-300 -- "$1" 2>/dev/null && return 0
+	highlight -O ansi --line-range=1-300 -S txt -- "$1" 2>/dev/null && return 0
+	file -b -- "$1"
+}
+
 case "$(printf '%s' "${1##*.}" | tr '[:upper:]' '[:lower:]')" in
 	# 压缩包
 	a|ace|alz|apk|arc|arj|bz|bz2|cab|cpio|deb|gz|iso|jar|lha|lz|lzh|lzma|lzo|rz|t7z|tar|tbz|tbz2|tgz|tlz|txz|tz|tzo|war|xpi|xz|zip|zst|rar|7z)
@@ -76,13 +83,13 @@ case "$(printf '%s' "${1##*.}" | tr '[:upper:]' '[:lower:]')" in
 	c|h|cc|cpp|cxx|hpp|hxx|hh|m|mm|py|pyi|sh|bash|zsh|ksh|awk|pl|pm|rb|lua|go|rs|js|mjs|cjs|jsx|ts|tsx|vue|svelte|\
 	java|kt|kts|scala|clj|cljs|hs|ml|mli|ex|exs|erl|hrl|elm|nim|zig|d|dart|swift|r|jl|nix|tex|bib|desktop|service|timer|mount|patch|diff|\
 	makefile|pkgbuild|dockerfile|justfile|gemfile|rakefile|vagrantfile|bashrc|zshrc|zprofile|zshenv|profile|xinitrc|inputrc|lfrc|vimrc|gitconfig|gitignore|gitattributes|editorconfig|config)
-		highlight -O ansi --line-range=1-300 -- "$1" 2>/dev/null || file -b -- "$1" ;;
+		hl "$1" ;;
 	# 其他：先判断二进制，再高亮或显示文件类型
 	*)
 		mime=$(file -b --mime -- "$1" 2>/dev/null)
 		case "$mime" in
 		text/*|application/json|application/xml|application/javascript|inode/x-empty|application/x-shellscript)
-			highlight -O ansi --line-range=1-300 -- "$1" 2>/dev/null || file -b -- "$1" ;;
+			hl "$1" ;;
 		*)
 			file -b -- "$1" 2>/dev/null ;;
 		esac
