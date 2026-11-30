@@ -1,211 +1,207 @@
-# default values from lf (with matching order)
-# ln      l       # LINK
-# or      l       # ORPHAN
-# tw      t       # STICKY_OTHER_WRITABLE
-# ow      d       # OTHER_WRITABLE
-# st      t       # STICKY
-# di      d       # DIR
-# pi      p       # FIFO
-# so      s       # SOCK
-# bd      b       # BLK
-# cd      c       # CHR
-# su      u       # SETUID
-# sg      g       # SETGID
-# ex      x       # EXEC
-# fi      -       # FILE
+# lf 图标方案 A：多彩 Emoji（默认）
+# 全部图标（含 fi 兜底）都是双宽 emoji，文件名起点一致
+# 切换：ln -sfn icons.d/emoji ~/.config/lf/icons
+# 字体：系统已装 Noto Color Emoji，无需额外安装
 
-# DIY icons
-fi      "--"	# 📃
-so	"s "
-di	"📁"
-tw	"🗂️"
-ow	"📂"
-ln	"📎"	# 🧬
-or	"❗"
-ex	"♻️"
+# ---- 文件类型 ----
+ln  🔗
+or  🔗
+tw  📁
+ow  📂
+st  📁
+di  📁
+pi  🧵
+so  🔌
+bd  💽
+cd  💿
+su  🔒
+sg  🔒
+ex  ⚡
+fi  📄
 
-*.bin	"🇪 "
-*.exe	"🇪 "
+# ---- 目录名 ----
+.git/          🌿
+node_modules/  📦
 
-*config	"📄"
-*.conf	"📄"
-*.txt	"📄"
-*.ini	"📄"
-*.log	"📄"
-*.rc	"📄"
-*.rules	"📄"
-*.json	"📄"
-*.toml	"📄"
-*.example "📄"
+# ---- 文档 ----
+*.md        📝
+*.markdown  📝
+*.mdx       📝
+*.txt       📄
+*.rst       📝
+*.org       📝
+*.log       📜
+*.pdf       📕
+*.epub      📖
+*.doc       📘
+*.docx      📘
+*.odt       📘
+*.rtf       📘
+*.xls       📊
+*.xlsx      📊
+*.csv       📊
+*.tsv       📊
+*.ppt       📑
+*.pptx      📑
+*.odp       📑
 
-*.tex	"📜"
-*.md	"📝"
-*README	"📝"
-*.r	"📉"
-*.R	"📉"
-*.rmd	"📉"
-*.Rmd	"📉"
-*.nfo	"ℹ "
-*.info	"ℹ "
-*.md5	"🔐"
-*.crt	"🔐"
+# ---- 压缩包 / 镜像 ----
+*.zip   📦
+*.7z    📦
+*.rar   📦
+*.tar   📦
+*.gz    📦
+*.bz2   📦
+*.xz    📦
+*.zst   📦
+*.tgz   📦
+*.txz   📦
+*.tbz   📦
+*.tbz2  📦
+*.lz4   📦
+*.lzma  📦
+*.cab   📦
+*.deb   📦
+*.rpm   📦
+*.jar   📦
+*.war   📦
+*.apk   📦
+*.iso   💿
 
+# ---- 图片 / 视频 / 音频 ----
+*.jpg   📷
+*.jpeg  📷
+*.png   📷
+*.gif   📷
+*.bmp   📷
+*.webp  📷
+*.tif   📷
+*.tiff  📷
+*.ico   📷
+*.heic  📷
+*.heif  📷
+*.avif  📷
+*.jxl   📷
+*.svg   📷
+*.svgz  📷
+*.xpm   📷
+*.mp4   🎬
+*.mkv   🎬
+*.avi   🎬
+*.mov   🎬
+*.webm  🎬
+*.flv   🎬
+*.wmv   🎬
+*.mpg   🎬
+*.mpeg  🎬
+*.m4v   🎬
+*.3gp   🎬
+*.ogv   🎬
+*.mts   🎬
+*.mp3   🎵
+*.flac  🎵
+*.wav   🎵
+*.ogg   🎵
+*.oga   🎵
+*.opus  🎵
+*.m4a   🎵
+*.aac   🎵
+*.wma   🎵
+*.ape   🎵
+*.mka   🎵
 
-*.urls	"🌐"
-*.html	"🌐"
-*.xml	"🌐"
-*.css	"🎨"
+# ---- 字体 ----
+*.ttf    🔤
+*.otf    🔤
+*.woff   🔤
+*.woff2  🔤
 
-*.pdf	"🇵 "
-*.djvu	"📖"
-*.epub	"📖"
-*.azw3	"📖"
-*.mobi	"📖"
+# ---- 代码 ----
+*.py    🐍
+*.pyi   🐍
+*.js    🟨
+*.mjs   🟨
+*.cjs   🟨
+*.jsx   🟨
+*.ts    🟦
+*.tsx   🟦
+*.rs    🦀
+*.go    🐹
+*.java  ☕
+*.kt    ☕
+*.kts   ☕
+*.c     🔷
+*.h     🔷
+*.cc    🔷
+*.cpp   🔷
+*.cxx   🔷
+*.hpp   🔷
+*.hh    🔷
+*.cs    🔷
+*.rb    💎
+*.php   🐘
+*.lua   🌙
+*.sh    🐚
+*.bash  🐚
+*.zsh   🐚
+*.fish  🐚
+*.html  🎨
+*.htm   🎨
+*.css   🎨
+*.scss  🎨
+*.sass  🎨
+*.less  🎨
+*.vue   🎨
+*.svelte 🎨
+*.sql   🧮
+*.db    🧮
+*.sqlite 🧮
+*.json  🧾
+*.jsonl 🧾
+*.yaml  🔧
+*.yml   🔧
+*.toml  🔧
+*.ini   🔧
+*.conf  🔧
+*.cfg   🔧
+*.env   🔧
+*.service 🔧
+*.desktop 🔧
+*.tex   📜
+*.bib   📜
+*.nix   📜
+*.r     📜
+*.jl    📜
+*.swift 📜
+*.dart  📜
 
-*.zim	"📓"
-
-*.csv	"📊"
-*.xls	"📊"
-*.xlsx	"📊"
-*.doc	"🇼 "
-*.docx	"🇼 "
-*.wps	"🇼 "
-
-*.iso	"📀"
-*.img   "📀"
-
-*.part  "🧩"
-
-*.jar   "♨️ "
-*.java	"♨️ "
-
-*.torrent "🔽"
-
-# archives or compressed (extensions from dircolors defaults)
-*.tar   "📥"
-*.tgz   "📥"
-*.arc   "📥"
-*.arj   "📥"
-*.taz   "📥"
-*.lha   "📥"
-*.lz4   "📥"
-*.lzh   "📥"
-*.lzma  "📥"
-*.tlz   "📥"
-*.txz   "📥"
-*.tzo   "📥"
-*.t7z   "📥"
-*.zip   "📥"
-*.z     "📥"
-*.dz    "📥"
-*.gz    "📥"
-*.lrz   "📥"
-*.lz    "📥"
-*.lzo   "📥"
-*.xz    "📥"
-*.zst   "📥"
-*.tzst  "📥"
-*.bz2   "📥"
-*.bz    "📥"
-*.tbz   "📥"
-*.tbz2  "📥"
-*.tz    "📥"
-*.deb   "📥"
-*.rpm   "📥"
-*.jar   "📥"
-*.war   "📥"
-*.ear   "📥"
-*.sar   "📥"
-*.rar   "📥"
-*.alz   "📥"
-*.ace   "📥"
-*.zoo   "📥"
-*.cpio  "📥"
-*.7z    "📥"
-*.rz    "📥"
-*.cab   "📥"
-*.wim   "📥"
-*.swm   "📥"
-*.dwm   "📥"
-*.esd   "📥"
-
-# image formats (extensions from dircolors defaults)
-*.jpg   "🌁"
-*.jpeg  "🌁"
-*.mjpg  "🌁"
-*.mjpeg "🌁"
-*.gif   "🌁"
-*.bmp   "🌁"
-*.pbm   "🌁"
-*.pgm   "🌁"
-*.ppm   "🌁"
-*.tga   "🌁"
-*.xbm   "🌁"
-*.xpm   "🌁"
-*.tif   "🌁"
-*.tiff  "🌁"
-*.png   "🌁"
-*.svg   "🌁"
-*.svgz  "🌁"
-*.mng   "🌁"
-*.pcx   "🌁"
-*.mov   "🌁"
-*.mpg   "🌁"
-*.mpeg  "🌁"
-*.m2v   "🌁"
-*.mkv   "🌁"
-*.webm  "🌁"
-*.ogm   "🌁"
-*.mp4   "🌁"
-*.m4v   "🌁"
-*.mp4v  "🌁"
-*.vob   "🌁"
-*.qt    "🌁"
-*.nuv   "🌁"
-*.wmv   "🌁"
-*.asf   "🌁"
-*.rm    "🌁"
-*.rmvb  "🌁"
-*.flc   "🌁"
-*.avi   "🌁"
-*.fli   "🌁"
-*.flv   "🌁"
-*.gl    "🌁"
-*.dl    "🌁"
-*.xcf   "🌁"
-*.xwd   "🌁"
-*.yuv   "🌁"
-*.cgm   "🌁"
-*.emf   "🌁"
-*.ogv   "🌁"
-*.ogx   "🌁"
-
-# audio formats (extensions from dircolors defaults)
-*.aac   "🎵"
-*.au    "🎵"
-*.flac  "🎵"
-*.m4a   "🎵"
-*.mid   "🎵"
-*.midi  "🎵"
-*.mka   "🎵"
-*.mp3   "🎵"
-*.mpc   "🎵"
-*.ogg   "🎵"
-*.ra    "🎵"
-*.wav   "🎵"
-*.oga   "🎵"
-*.opus  "🎵"
-*.spx   "🎵"
-*.xspf  "🎵"
-
-# video formats
-*.mkv	"🎬"
-*.mp4	"🎬"
-*.webm	"🎬"
-*.mpeg	"🎬"
-*.avi	"🎬"
-*.mov	"🎬"
-*.mpg	"🎬"
-*.wmv	"🎬"
-*.m4b	"🎬"
-*.flv	"🎬"
+# ---- 特殊文件名 ----
+*Makefile       🔨
+*makefile       🔨
+*CMakeLists.txt 🔨
+*Dockerfile     🐳
+*dockerfile     🐳
+*docker-compose.yml  🐳
+*docker-compose.yaml 🐳
+*compose.yml    🐳
+*compose.yaml   🐳
+*package.json   🧾
+*go.mod         🐹
+*Cargo.toml     🦀
+*README         📖
+*readme         📖
+*LICENSE        📜
+*license        📜
+*PKGBUILD       🔨
+*.bashrc        🔧
+*.zshrc         🔧
+*.profile       🔧
+*.vimrc         🔧
+*lfrc           🔧
+*.gitignore     🌿
+*.gitattributes 🌿
+*.gitconfig     🌿
+*.gitmodules    🌿
+*.torrent       🧲
+*.pem           🔑
+*.key           🔑

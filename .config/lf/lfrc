@@ -1,7 +1,6 @@
 set ifs "\n"
 set watch true
-set icons false
-#set sixel true
+set icons true
 set sortby ext
 set mouse false
 set scrolloff 10
