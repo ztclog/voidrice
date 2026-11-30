@@ -1,32 +1,90 @@
 #!/bin/sh
-CACHE="$HOME/.cache/lf/thumbnail.$(stat --printf '%n\0%i\0%F\0%s\0%W\0%Y' -- "$(readlink -f "$1")" | sha256sum | awk '{print $1}'))"
-batorcat() {
-	[ -z $(file -ibL "$@" | grep binary) ] && bat --wrap=never --color=always --style=plain "$@"
+# 加速版 lf 预览脚本（替换 ~/.config/lf/preview，chmod +x）
+#   1) 文本只高亮前 300 行（原来整文件解析）
+#   2) 图片 / PDF / 视频 / SVG / 表格 的 chafa(sixel) 输出缓存在 ~/.cache/lf
+#   3) SVG 改用 rsvg-convert（原版 convert 未安装）
+#   4) 未知扩展名先 file 判断二进制
+
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/lf"
+
+thumb_key() {
+	stat -c '%n|%s|%Y' -- "$1" | cksum | cut -d' ' -f1
 }
 
-case "$(echo ${1##*.} | tr [:upper:] [:lower:])" in
-	a|ace|alz|apk|arc|arj|bz|bz2|cab|cpio|deb|gz|iso|jar|lha|lz|lzh|lzma|lzo|rz|t7z|tar|tbz|tbz2|tgz|tlz|txz|tZ|tzo|war|xpi|xz|Z|zip|zst|rar|7z) 7z l "$1" | awk '/^------------------- -----/{++s;next} s==1&&NF{gsub(/^.{53}/,"");print}' ;;
-	torrent) transmission-show "$1" ;;
-	[1-8]|md|docx|html|odt) pandoc "$1" -t plain ;;
-	wav|mp3|flac|m4a|wma|ape|ac3|og[agx]|spx|opus|as[fx]|mka) mediainfo "$1" ;;
+thumb() {
+	printf '%s\n' "$CACHE_DIR/thumb.$(thumb_key "$1")"
+}
+
+sixel() { # 文件 列 行：chafa 的 sixel 输出缓存，重看直接 cat
+	key=$(thumb_key "$1")
+	c="$CACHE_DIR/sixel.$key.${2}x${3}"
+	if [ ! -s "$c" ]; then
+		mkdir -p "$CACHE_DIR"
+		chafa -f sixel -s "${2}x${3}" --animate off --polite on -- "$1" >| "$c" 2>/dev/null \
+			|| { rm -f "$c"; return 1; }
+	fi
+	cat "$c"
+}
+
+case "$(printf '%s' "${1##*.}" | tr '[:upper:]' '[:lower:]')" in
+	# 压缩包
+	a|ace|alz|apk|arc|arj|bz|bz2|cab|cpio|deb|gz|iso|jar|lha|lz|lzh|lzma|lzo|rz|t7z|tar|tbz|tbz2|tgz|tlz|txz|tz|tzo|war|xpi|xz|zip|zst|rar|7z)
+		7z l "$1" | awk '/^------------------- -----/{++s;next} s==1&&NF{gsub(/^.{53}/,"");print}' ;;
+	# 种子
+	torrent)
+		transmission-show "$1" || file -b -- "$1" ;;
+	# Office 文档
+	docx|doc|odt|pptx|ppt|odp|rtf|epub)
+		pandoc -s -t plain --wrap=none "$1" 2>/dev/null | head -500 ;;
+	# 音频
+	wav|mp3|flac|m4a|wma|ape|ac3|oga|ogg|ogx|spx|opus|asf|asx|mka)
+		mediainfo "$1" ;;
+	# 电子表格：先转 PDF 再取第一页
 	xls|xlsx)
-		[ ! -f "${CACHE}.jpg" ] && ssconvert -T Gnumeric_pdf:pdf_assistant "$1" "fd://1" | pdftoppm -jpeg -f 1 -singlefile - "$CACHE"
-		chafa -f sixel -s "$2x$3" --animate off --polite on "${CACHE}.jpg"
+		T=$(thumb "$1")
+		J="${T}.jpg"
+		[ -s "$J" ] || ssconvert -T Gnumeric_pdf:pdf_assistant "$1" "fd://1" 2>/dev/null \
+			| pdftoppm -jpeg -r 72 -f 1 -singlefile - "$T" 2>/dev/null
+		sixel "$J" "$2" "$3" || file -b -- "$1"
 		;;
+	# PDF：低分辨率首页
 	pdf)
-		[ ! -f "${CACHE}.jpg" ] && pdftoppm -jpeg -f 1 -singlefile "$1" "$CACHE"
-		chafa -f sixel -s "$2x$3" --animate off --polite on "${CACHE}.jpg"
+		T=$(thumb "$1")
+		J="${T}.jpg"
+		[ -s "$J" ] || pdftoppm -jpeg -r 72 -f 1 -singlefile -- "$1" "$T" 2>/dev/null
+		sixel "$J" "$2" "$3" || file -b -- "$1"
 		;;
+	# 视频：缩略图缓存
 	avi|mp4|wmv|dat|3gp|ogv|mkv|mpg|mpeg|vob|fl[icv]|m2v|mov|webm|mts|m4v|r[am]|qt|divx)
-		[ ! -f "${CACHE}.jpg" ] && ffmpegthumbnailer -i "$1" -o "${CACHE}.jpg" -s 0 -q 5
-		chafa -f sixel -s "$2x$3" --animate off --polite on "${CACHE}.jpg"
+		T=$(thumb "$1")
+		J="${T}.jpg"
+		[ -s "$J" ] || ffmpegthumbnailer -i "$1" -o "$J" -s 0 -q 5 2>/dev/null
+		sixel "$J" "$2" "$3" || file -b -- "$1"
 		;;
-	bmp|jpg*|jpeg|png|xpm|webp|tiff|gif|jfif|ico|heic)
-		chafa -f sixel -s "$2x$3" --animate off --polite on "$1"
+	# 图片
+	bmp|jpg|jpeg|jfif|png|xpm|webp|tif|tiff|gif|ico|heic|heif|avif|jxl|pnm|ppm|pgm)
+		sixel "$1" "$2" "$3" || file -b -- "$1" ;;
+	# SVG：先转 PNG 再预览
+	svg|svgz)
+		T=$(thumb "$1")
+		P="${T}.png"
+		[ -s "$P" ] || rsvg-convert -w 1000 -o "$P" "$1" 2>/dev/null
+		sixel "$P" "$2" "$3" || file -b -- "$1"
 		;;
-	svg)
-		[ ! -f "${CACHE}.jpg" ] && convert "$1" "${CACHE}.jpg"
-		chafa -f sixel -s "$2x$3" --animate off --polite on "${CACHE}.jpg"
+	# 文本白名单：直接高亮，跳过 file 探测
+	txt|md|markdown|rst|org|log|csv|tsv|json|jsonl|yaml|yml|toml|ini|conf|cfg|env|properties|sql|graphql|proto|xml|html|htm|css|scss|sass|less|\
+	c|h|cc|cpp|cxx|hpp|hxx|hh|m|mm|py|pyi|sh|bash|zsh|ksh|awk|pl|pm|rb|lua|go|rs|js|mjs|cjs|jsx|ts|tsx|vue|svelte|\
+	java|kt|kts|scala|clj|cljs|hs|ml|mli|ex|exs|erl|hrl|elm|nim|zig|d|dart|swift|r|jl|nix|tex|bib|desktop|service|timer|mount|patch|diff|\
+	makefile|pkgbuild|dockerfile|justfile|gemfile|rakefile|vagrantfile|bashrc|zshrc|zprofile|zshenv|profile|xinitrc|inputrc|lfrc|vimrc|gitconfig|gitignore|gitattributes|editorconfig|config)
+		highlight -O ansi --line-range=1-300 -- "$1" 2>/dev/null || file -b -- "$1" ;;
+	# 其他：先判断二进制，再高亮或显示文件类型
+	*)
+		mime=$(file -b --mime -- "$1" 2>/dev/null)
+		case "$mime" in
+		text/*|application/json|application/xml|application/javascript|inode/x-empty|application/x-shellscript)
+			highlight -O ansi --line-range=1-300 -- "$1" 2>/dev/null || file -b -- "$1" ;;
+		*)
+			file -b -- "$1" 2>/dev/null ;;
+		esac
 		;;
-	*) batorcat "$1" || file -ibL "$1" && [ -z "$(command -v bat)" ] && notify-send -a lf "bat not installed" ;;
 esac

@@ -8,7 +8,6 @@ set scrolloff 10
 set ratios 1:2:3
 set drawbox true
 set shellopts '-eu'
-#set previewer '~/.config/lf/scope'
 set previewer '~/.config/lf/preview'
 
 # lf handler
@@ -28,7 +27,7 @@ map p					# unbind p "paste"
 map pp	paste
 map pl	%ln -si $fx .
 map pL	%ln -sir $fx .
-map <c-c> %echo "$fx" | xargs -I{} echo "file://{}" | wl-copy -t text/uri-list && echo "COPIED!"
+map <c-c> %printf 'file://%s\n' $fx | wl-copy --type text/uri-list && echo "COPIED!"
 
 # dedicated keys for file opener actions
 map o &mimeopen $f
