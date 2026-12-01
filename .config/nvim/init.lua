@@ -1,4 +1,3 @@
--- ~/.config/nvim/init.lua
 -- 单文件配置：bootstrap → 选项 → 键位 → 自动命令 → LSP(可选) → 插件
 
 -- 1. Bootstrap lazy.nvim
@@ -165,7 +164,21 @@ if executable("lua-language-server") then
 	vim.lsp.config("lua_ls", {
 		cmd = { "lua-language-server" },
 		filetypes = { "lua" },
-		root_markers = { ".luarc.json", ".git" },
+		root_markers = { ".luarc.json", ".luarc.jsonc", ".git" },
+		settings = {
+			Lua = {
+				-- 按 Neovim 的 LuaJIT 方言检查，而不是标准 Lua
+				runtime = { version = "LuaJIT" },
+				-- 关键 1：把 vim 声明为合法全局
+				diagnostics = { globals = { "vim" }, unusedLocal = "Hint" },
+				workspace = {
+					-- 关键 2：把 Neovim 自带的 vim.* 类型注解喂给它
+					library = { vim.env.VIMRUNTIME },
+					checkThirdParty = false,
+				},
+				telemetry = { enable = false },
+			},
+		},
 	})
 	vim.lsp.enable("lua_ls")
 end
