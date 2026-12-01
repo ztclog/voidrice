@@ -11,7 +11,7 @@ zmodload -F zsh/stat b:zstat
 zmodload zsh/datetime
 autoload -Uz compinit
 _zcompdump="$XDG_CACHE_HOME/zcompdump"
-# 每天一次完整检查，其余时间信任 dump（省约 8ms）
+# 每天一次完整检查，其余时间信任 dump
 if [[ -s $_zcompdump ]] && zstat -A _zmtime +mtime -- "$_zcompdump" 2>/dev/null \
    && (( EPOCHSECONDS - _zmtime[1] < 86400 )); then
     compinit -C -d "$_zcompdump"
@@ -74,4 +74,37 @@ foot_preexec() { print -n "\e]133;C\e\\" }
 add-zsh-hook precmd foot_precmd
 add-zsh-hook preexec foot_preexec
 
-unset _zcompdump _zmtime _sheldon_cache _sheldon_toml
+# 10. 插件(fzf):缓存输出 （Ctrl+R 历史 / Ctrl+T 文件 / Alt+C 跳目录）
+_fzf_cache="$XDG_CACHE_HOME/fzf.zsh"
+if (( $+commands[fzf] )); then
+    if [[ ! -s $_fzf_cache || $commands[fzf] -nt $_fzf_cache ]]; then
+        if fzf --zsh > "$_fzf_cache.tmp" 2>/dev/null && [[ -s $_fzf_cache.tmp ]]; then
+            command mv -f "$_fzf_cache.tmp" "$_fzf_cache"
+        else
+            command rm -f "$_fzf_cache.tmp"
+        fi
+    fi
+    [[ -s $_fzf_cache ]] && source "$_fzf_cache"
+    bindkey -M emacs '^F' fzf-file-widget
+    bindkey -M viins '^F' fzf-file-widget
+    bindkey -M vicmd '^F' fzf-file-widget
+    bindkey -M emacs '^T' transpose-chars
+    bindkey -M viins '^T' self-insert
+    bindkey -M vicmd '^T' undefined-key
+fi
+
+# 11. vi 模式 yank 到系统剪贴板（OSC 52，零外部命令；SSH 也生效）
+_osc52_yank() {
+    zle .vi-yank
+    printf '\033]52;c;%s\007' "$(print -rn -- "$CUTBUFFER" | base64 -w0)" > /dev/tty
+}
+_osc52_yank_line() {
+    zle .vi-yank-whole-line
+    printf '\033]52;c;%s\007' "$(print -rn -- "$CUTBUFFER" | base64 -w0)" > /dev/tty
+}
+zle -N _osc52_yank
+zle -N _osc52_yank_line
+bindkey -M vicmd 'y' _osc52_yank
+bindkey -M vicmd 'Y' _osc52_yank_line
+
+unset _zcompdump _zmtime _sheldon_cache _sheldon_toml _fzf_cache
