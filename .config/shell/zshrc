@@ -85,12 +85,13 @@ if (( $+commands[fzf] )); then
         fi
     fi
     [[ -s $_fzf_cache ]] && source "$_fzf_cache"
-    bindkey -M emacs '^F' fzf-file-widget
-    bindkey -M viins '^F' fzf-file-widget
-    bindkey -M vicmd '^F' fzf-file-widget
     bindkey -M emacs '^T' transpose-chars
     bindkey -M viins '^T' self-insert
     bindkey -M vicmd '^T' undefined-key
+    for _km in emacs viins vicmd; do
+        bindkey -M $_km '^F'  fzf-file-widget
+        bindkey -M $_km '^[f' fzf-cd-widget
+    done
 fi
 
 # 11. vi 模式 yank 到系统剪贴板（OSC 52，零外部命令；SSH 也生效）
@@ -107,4 +108,4 @@ zle -N _osc52_yank_line
 bindkey -M vicmd 'y' _osc52_yank
 bindkey -M vicmd 'Y' _osc52_yank_line
 
-unset _zcompdump _zmtime _sheldon_cache _sheldon_toml _fzf_cache
+unset _zcompdump _zmtime _sheldon_cache _sheldon_toml _fzf_cache _km
