@@ -1,15 +1,13 @@
-# lf 图标方案 A：多彩 Emoji（默认）
 # 全部图标（含 fi 兜底）都是双宽 emoji，文件名起点一致
-# 切换：ln -sfn icons.d/emoji ~/.config/lf/icons
 # 字体：系统已装 Noto Color Emoji，无需额外安装
 
 # ---- 文件类型 ----
 ln  🔗
-or  🔗
+or  ❌
 tw  📁
-ow  📂
+ow  🗂️
 st  📁
-di  📁
+di  🗃️
 pi  🧵
 so  🔌
 bd  💽
@@ -22,6 +20,9 @@ fi  📄
 # ---- 目录名 ----
 .git/          🌿
 node_modules/  📦
+Downloads/     📥
+.venv/         🧪
+__pycache__/   🧪
 
 # ---- 文档 ----
 *.md        📝
@@ -31,19 +32,20 @@ node_modules/  📦
 *.rst       📝
 *.org       📝
 *.log       📜
-*.pdf       📕
 *.epub      📖
-*.doc       📘
-*.docx      📘
-*.odt       📘
-*.rtf       📘
-*.xls       📊
-*.xlsx      📊
-*.csv       📊
-*.tsv       📊
-*.ppt       📑
-*.pptx      📑
-*.odp       📑
+
+*.pdf       Ｐ  01;31
+*.xls       Ｅ  01;32
+*.xlsx      Ｅ  01;32
+*.csv       Ｅ  01;32
+*.tsv       Ｅ  01;32
+*.ppt       Ｓ  01;33
+*.pptx      Ｓ  01;33
+*.odp       Ｓ  01;33
+*.doc       Ｗ  01;34
+*.docx      Ｗ  01;34
+*.odt       Ｗ  01;34
+*.rtf       Ｗ  01;34
 
 # ---- 压缩包 / 镜像 ----
 *.zip   📦
@@ -205,3 +207,4 @@ node_modules/  📦
 *.torrent       🧲
 *.pem           🔑
 *.key           🔑
+*.part          🧩
