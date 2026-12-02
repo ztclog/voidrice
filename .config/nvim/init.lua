@@ -88,15 +88,6 @@ map("v", "K", ":m '<-2<CR>gv=gv", { desc = "上移选中行" })
 map("t", "<Esc><Esc>", "<C-\\><C-n>", { desc = "退出终端模式" })
 
 -- 4. 自动命令
--- 4.1 透明背景：换主题后仍然生效（原写法只在启动时设置一次）
-local function transparent()
-	vim.api.nvim_set_hl(0, "Normal", { bg = "none" })
-	vim.api.nvim_set_hl(0, "NormalFloat", { bg = "none" })
-	vim.api.nvim_set_hl(0, "SignColumn", { bg = "none" })
-end
-vim.api.nvim_create_autocmd("ColorScheme", { callback = transparent })
-transparent()
-
 -- 4.2 复制时短暂高亮
 vim.api.nvim_create_autocmd("TextYankPost", {
 	callback = function()

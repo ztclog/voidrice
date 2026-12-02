@@ -22,6 +22,68 @@ var HG = (function () {
         throw new Error('未连接到 WPS 表格，请在 WPS 表格中使用本面板。');
     }
 
+    // 优先从活动窗口取「工作表选区」，而不是 Application.Selection。
+    // 某些 WPS 版本/加载项宿主里，从功能区回调读 Application.Selection 会拿到整张已用区域，
+    // 导致只选一个单元格却处理整表；ActiveWindow.RangeSelection 是窗口级选区，更可靠。
+    function selectionOf(a) {
+        var sel = null;
+        try {
+            var win = a.ActiveWindow;
+            if (win) {
+                try { sel = win.RangeSelection; } catch (e) { sel = null; }
+                if (!sel) { try { sel = win.Selection; } catch (e) { sel = null; } }
+            }
+        } catch (e) {}
+        if (!sel) { try { sel = a.Selection; } catch (e) { sel = null; } }
+        return sel;
+    }
+
+    function currentSelection() { return selectionOf(app()); }
+
+    function addressOf(rng) {
+        try {
+            if (!rng) { return ''; }
+            if (typeof rng.Address === 'function') { return String(rng.Address()); }
+            return String(rng.Address || '');
+        } catch (e) { return ''; }
+    }
+
+    function describeSelection(rng) {
+        if (!rng) { return '未选中'; }
+        var addr = addressOf(rng);
+        var n = 0, areas = 1, rows = 0, cols = 0;
+        try { n = rng.Count; } catch (e) {}
+        try { areas = rng.Areas.Count; } catch (e) {}
+        try {
+            var ar = rng.Areas.Item(1);
+            rows = ar.Rows.Count; cols = ar.Columns.Count;
+        } catch (e) {}
+        var s = addr || '选区';
+        if (n) { s += '（' + n + ' 格'; }
+        if (rows && cols) { s += (n ? '，' : '（') + rows + ' 行 × ' + cols + ' 列'; }
+        if (areas > 1) { s += (n || rows) ? '，' : '（'; s += areas + ' 个区域'; }
+        if (n || rows || areas > 1) { s += '）'; }
+        return s;
+    }
+
+    // 判断 inner 是否完全落在 outer 内；读不到边界时返回 true，避免误伤正常路径。
+    function isRangeWithin(inner, outer) {
+        try {
+            if (!inner || !outer) { return false; }
+            var ir = inner.Row, ic = inner.Column;
+            var ih = inner.Rows.Count, iw = inner.Columns.Count;
+            var orr = outer.Row, oc = outer.Column;
+            var oh = outer.Rows.Count, ow = outer.Columns.Count;
+            return ir >= orr && ic >= oc && ir + ih <= orr + oh && ic + iw <= oc + ow;
+        } catch (e) { return true; }
+    }
+
+    function isSingleCell(rng) {
+        try {
+            return rng.Areas.Count === 1 && rng.Rows.Count === 1 && rng.Columns.Count === 1;
+        } catch (e) { return false; }
+    }
+
     // 设置要跨 WPS 重启保留：优先 localStorage（持久、同源页面共享）；
     // PluginStorage 官方文档写明“不持久化”，只作同一会话内跨页面的补充通道。
     function storageGet(key) {
@@ -152,17 +214,17 @@ var HG = (function () {
         }
         return { sheets: sheets.Count, ok: ok, fail: fail };
     }
-function convert(options) {
+    function convert(options) {
     var opt = normalizeOptions(options);
 
 
     var t0 = Date.now();
     var a = app();
     var sheet = null;
-    var sel = null;
-    try {
-        sheet = a.ActiveSheet;
-        sel = a.Selection;
+        var sel = null;
+        try {
+            sheet = a.ActiveSheet;
+            sel = selectionOf(a);
     } catch (e) {
         sheet = null;
         sel = null;
@@ -177,10 +239,14 @@ function convert(options) {
         throw new Error('选区内有 ' + cellCount + ' 个单元格，数量太多，请分批处理。');
     }
 
-    var stat = { num: 0, done: 0, formula: 0, date: 0, text: 0, empty: 0, bad: 0, fail: 0 };
-    var fails = [];
-    // SpecialCells(2,1) 只返回常量数字，公式会被排除；单独统计一下公式数量。
-    if (opt.skipFormula) {
+        var stat = { num: 0, done: 0, formula: 0, date: 0, text: 0, empty: 0, bad: 0, fail: 0 };
+        var fails = [];
+        var selDesc = describeSelection(sel);
+        // 只选一个单元格时，直接按这一个格处理，绕开 SpecialCells。
+        // 某些 WPS 版本对单格调用 SpecialCells 会扩大到整表，这是本 bug 的根因之一。
+        var single = (cellCount === 1) || isSingleCell(sel);
+        // SpecialCells(2,1) 只返回常量数字，公式会被排除；单独统计一下公式数量。
+        if (opt.skipFormula && !single) {
         try {
             var formulaSel = sel.SpecialCells(-4123);
             if (formulaSel && formulaSel.Count) { stat.formula = formulaSel.Count; }
@@ -202,7 +268,7 @@ function convert(options) {
 
         for (var ai = 0; ai < areas.length; ai++) {
             var area = areas[ai];
-            if (!batch) { slowArea(area); continue; }
+            if (!batch || single) { slowArea(area); continue; }
 
             var nums = null;
             try { nums = area.SpecialCells(2, 1); } catch (e) { nums = null; }
@@ -212,8 +278,15 @@ function convert(options) {
                 continue;
             }
 
+            // 防御：个别 WPS 版本会把单格 SpecialCells 扩到整表；越界就退回逐格。
+            if (!isRangeWithin(nums, area)) {
+                slowArea(area);
+                continue;
+            }
+
             var subs = collectAreas(nums);
             for (var si = 0; si < subs.length; si++) {
+                if (!isRangeWithin(subs[si], area)) { slowArea(area); break; }
                 mixedArea(subs[si]);
             }
         }
@@ -224,6 +297,7 @@ function convert(options) {
 
     var seconds = ((Date.now() - t0) / 1000).toFixed(1);
     var msg = '处理完成（耗时 ' + seconds + ' 秒）：\n';
+    msg += '· 选区：' + selDesc + '\n';
     msg += '· 数字单元格 ' + stat.num + ' 个，成功转为文本 ' + stat.done + ' 个\n';
     if (stat.formula > 0) { msg += '· 跳过公式单元格 ' + stat.formula + ' 个\n'; }
     if (stat.date > 0) { msg += '· 跳过日期/时间单元格 ' + stat.date + ' 个\n'; }
@@ -235,7 +309,7 @@ function convert(options) {
         if (fails.length > 0) { msg += '（' + fails.join('、') + '）'; }
         msg += '\n';
     }
-    return { stat: stat, seconds: seconds, message: msg };
+    return { stat: stat, seconds: seconds, message: msg, selection: selDesc };
 
     // ---------- 批量路径：Text-first，一次整块写回 ----------
     function mixedArea(na) {
@@ -789,6 +863,7 @@ function convert(options) {
 
     return {
         app: app,
+        selection: currentSelection,
         msg: msg,
         convert: convert,
         backup: backup,

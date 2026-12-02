@@ -280,7 +280,7 @@ footer{padding:14px 16px 18px; margin-top:4px;}
     var el = $('selInfo');
     if (!a) { el.textContent = '未连接'; el.className = 'sel-v muted'; return; }
     var sel = null;
-    try { sel = a.Selection; } catch (e) { sel = null; }
+    try { sel = HG.selection(); } catch (e) { sel = null; }
     if (!sel) { el.textContent = '未选中'; el.className = 'sel-v muted'; return; }
     var n = 0, areas = 0, rows = 0, cols = 0;
     try { n = sel.Count; } catch (e) {}
@@ -405,6 +405,7 @@ footer{padding:14px 16px 18px; margin-top:4px;}
 
     var list = document.createElement('div');
     list.className = 'stat-list';
+    if (r.selection) { list.appendChild(statRow('选区', r.selection)); }
     list.appendChild(statRow('数字单元格', st.num || 0));
     if (st.formula) { list.appendChild(statRow('跳过公式', st.formula)); }
     if (st.date) { list.appendChild(statRow('跳过日期/时间', st.date)); }
