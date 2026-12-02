@@ -1,0 +1,13 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
+  <ribbon startFromScratch="false">
+    <tabs>
+      <tab id="hgToolsTab" label="HG TOOLS">
+        <group id="grpFile" label="文件">
+          <button id="btnBackUp" label="备份" onAction="BackUp" size="normal"/>
+          <button id="btnFont" label="统一字体" onAction="FontFormatting" size="normal"/>
+          <button id="btnPasteAll" label="全表转值" onAction="PasteAll" size="normal"/>
+        </group>
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>
