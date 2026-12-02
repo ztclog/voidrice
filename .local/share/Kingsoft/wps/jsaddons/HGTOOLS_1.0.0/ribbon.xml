@@ -2,10 +2,11 @@
   <ribbon startFromScratch="false">
     <tabs>
       <tab id="hgToolsTab" label="HG TOOLS">
-        <group id="grpFile" label="文件">
-          <button id="btnBackUp" label="备份" onAction="BackUp" size="normal"/>
+        <group id="grpToolbox" label="HG 工具箱">
+          <button id="btnToolbox" label="工具箱面板" onAction="ShowToolBox" size="normal"/>
+          <button id="btnBackUp" label="备份文件" onAction="BackUp" size="normal"/>
           <button id="btnFont" label="统一字体" onAction="FontFormatting" size="normal"/>
-          <button id="btnPasteAll" label="全表转值" onAction="PasteAll" size="normal"/>
+          <button id="btnPasteAll" label="数字转文本" onAction="PasteAll" size="normal"/>
         </group>
       </tab>
     </tabs>
