@@ -19,13 +19,14 @@ map <c-z> $trash-restore
 
 map <enter> shell
 
-map <c-n> push $touch<space>		# intend to creat a new file and edit it
-map <a-n> push $mkdir<space>-p<space>	# intend to creat a new folder
+map <c-n> push $touch<space>    # intend to creat a new file and edit it
+map <a-n> push $mkdir<space>-p<space>   # intend to creat a new folder
 
-map p					# unbind p "paste"
-map pp	paste
-map pl	%ln -si $fx .
-map pL	%ln -sir $fx .
+map p   # unbind p "paste"
+map pp paste
+map pl %ln -si $fx .
+map pL %ln -sir $fx .   # relative
+map <a-c> %printf '%s' "$fx" | wl-copy && echo "PATH COPIED!"
 map <c-c> %printf 'file://%s\n' $fx | wl-copy --type text/uri-list && echo "COPIED!"
 
 # dedicated keys for file opener actions
@@ -106,10 +107,10 @@ map =766 %chmod 766 $fx
 
 # zip & unzip
 map zz %echo "Z -- Capitalized used for compress"
-map Zx &7z x -o${f%.*} $f	# unzip: using 7z
-map Zc $unzip -O CP936 $f -d ${f%.*}	# unzip: Chinese Charset zips
-map Zz &7z a $f.zip $fx | grep archive	# zip: most common one
-map ZZ &7z a -mx9 $f.7z $fx | grep archive	# 7zip: best compression ratio
+map Zx &7z x -o${f%.*} $f                   # unzip: using 7z
+map Zc $unzip -O CP936 $f -d ${f%.*}        # unzip: Chinese Charset zips
+map Zz &7z a $f.zip $fx | grep archive      # zip: most common one
+map ZZ &7z a -mx9 $f.7z $fx | grep archive  # 7zip: best compression ratio
 
 #cmap
 cmap <tab> cmd-menu-complete
