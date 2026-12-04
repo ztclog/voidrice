@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# mark-shot-uri: 截图后把最新 capture 文件以 text/uri-list 放进剪贴板。
+# 用途：让 WPS 像“插入图片文件”一样直接读 PNG，绕过 BMP 编码。
+set -u
+
+MARK_SHOT_BIN="${MARK_SHOT_BIN:-/usr/bin/mark-shot}"
+HISTORY_DIR="${MARK_SHOT_HISTORY_DIR:-$HOME/.local/share/mark-shot/capture-history}"
+WL_COPY_BIN="${WL_COPY_BIN:-wl-copy}"
+MAX_AGE="${MARK_SHOT_URI_MAX_AGE:-15}"
+
+start=$(date +%s)
+"$MARK_SHOT_BIN" "$@"
+rc=$?
+[ "$rc" -eq 0 ] || exit "$rc"
+
+command -v "$WL_COPY_BIN" >/dev/null 2>&1 || exit 0
+
+latest=$(ls -t "$HISTORY_DIR"/capture-*.png 2>/dev/null | head -1)
+[ -n "$latest" ] || exit 0
+
+mtime=$(stat -c %Y "$latest" 2>/dev/null || echo 0)
+now=$(date +%s)
+# 只接受本次截图产生的新文件，避免取消截图时把旧图放上去。
+if [ "$mtime" -lt $((start - 2)) ] || [ $((now - mtime)) -gt "$MAX_AGE" ]; then
+  exit 0
+fi
+
+# 路径可能含空格/中文，按 URI 规则转义。
+uri=$(python3 -c 'import sys, urllib.parse; print("file://" + urllib.parse.quote(sys.argv[1], safe="/"))' "$latest")
+
+printf '%s\r\n' "$uri" | "$WL_COPY_BIN" -t text/uri-list
+exit 0

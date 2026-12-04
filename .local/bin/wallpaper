@@ -1,33 +1,52 @@
 #!/usr/bin/env bash
 # KDE 多源壁纸切换器（单文件，无守护进程）。写盘一律临时文件 + mv，失败不破坏既有壁纸/状态。
+# 原图放 .light/.dark，另为每张图生成 KDE 壁纸包，选择面板只出现一项（含明暗两版）。
 set -uo pipefail
 shopt -s nullglob
 
 APP=壁纸
 DATA=${WALLPAPER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/wallpapers}
-LIGHT=$DATA/light DARK=$DATA/dark INDEX=$DATA/index.tsv STATE=$DATA/state LOG=$DATA/last.log
+[[ $DATA == /* ]] || DATA=$PWD/$DATA
+LIGHT=$DATA/.light DARK=$DATA/.dark INDEX=$DATA/index.tsv STATE=$DATA/state LOG=$DATA/last.log
+PKGVER=$DATA/.packages-v1
 MODULATE=${DARK_MODULATE:-75,85,100} QUALITY=${DARK_QUALITY:-96}
-KEEP=${KEEP:-60} MKTS=${BING_MKT:-zh-CN,en-US,ja-JP,en-GB,de-DE,fr-FR}
+KEEP=${KEEP:-60} MKT=${BING_MKT:-zh-CN}; MKT=${MKT%%,*}
 UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-NAME= TITLE= NOTE= QDBUS=
+CURL=(curl -fsSL --connect-timeout 6 -A "$UA" --retry 2 --retry-delay 1 --max-filesize 80M)
+NAME= TITLE= NOTE= QDBUS= BOOT=0 SIZE= PKG_READY=
 IM=() ID=()
 
-usage() { cat <<"U"
+# 数值型环境变量只接受纯数字，避免坏配置把算术/锁参数搞崩
+WALLPAPER_TIMEOUT=${WALLPAPER_TIMEOUT:-45}
+[[ $WALLPAPER_TIMEOUT =~ ^[0-9]+$ ]] || WALLPAPER_TIMEOUT=45
+((WALLPAPER_TIMEOUT > 0)) || WALLPAPER_TIMEOUT=45
+WALLPAPER_LOCK_WAIT=${WALLPAPER_LOCK_WAIT:-5}
+[[ $WALLPAPER_LOCK_WAIT =~ ^[0-9]+$ ]] || WALLPAPER_LOCK_WAIT=5
+WALLPAPER_LOCK_WAIT_HOOK=${WALLPAPER_LOCK_WAIT_HOOK:-60}
+[[ $WALLPAPER_LOCK_WAIT_HOOK =~ ^[0-9]+$ ]] || WALLPAPER_LOCK_WAIT_HOOK=60
+
+read -r _up _ </proc/uptime 2>/dev/null && (( ${_up%%.*} < 600 )) && BOOT=1
+
+usage() { cat <<U
 wallpaper                   换一张新壁纸，并按当前亮/暗模式应用
 wallpaper light | dark      只切换亮/暗版本（复用当前这张图）
-wallpaper new [源]          换新图，源 = auto | bing | wallhaven | picsum
+wallpaper new [源]          换新图，源 = auto | bing | wallhaven | picsum | wikimedia
 wallpaper remove [N]        只保留最近 N 组（默认 60；0 = 只留当前）
 wallpaper -h                本帮助
 
 环境变量：
-  WALLPAPER_DIR    数据目录（默认 ${XDG_DATA_HOME:-~/.local/share}/wallpapers）
+  WALLPAPER_DIR    数据目录（默认 ${XDG_DATA_HOME:-$HOME/.local/share}/wallpapers）
   DARK_MODULATE    暗色压暗参数：亮度,饱和度,色相（默认 75,85,100）
   DARK_QUALITY     JPEG 质量（默认 96）
-  BING_MKT         Bing 地区，逗号分隔（默认 6 个地区轮换）
+  BING_MKT         Bing 地区（默认 zh-CN，决定标题语言）
   KEEP             remove 默认保留组数（默认 60）
+  WALLPAPER_TIMEOUT 取新图总时限秒数（默认 45，超时回退本地库）
   WALLPAPER_QUIET  设为 1 则成功时不弹通知
+  WALLPAPER_SOURCES auto 源列表，逗号分隔（默认 bing,wallhaven,picsum,wikimedia）
+  WALLPAPER_LOCK_WAIT       普通命令抢锁等待秒数（默认 5）
+  WALLPAPER_LOCK_WAIT_HOOK  light/dark 抢锁等待秒数（默认 60）
 
-目录：light/ dark/ state index.tsv last.log
+目录：.light/ .dark/（原图）与同名壁纸包（KDE 面板一项，含明暗两版）
 U
 }
 
@@ -38,12 +57,13 @@ mkdir -p -- "$LIGHT" "$DARK" 2>/dev/null || { printf "无法创建数据目录�
 [[ -w $DATA ]] || { printf "数据目录不可写：%s\n" "$DATA" >&2; exit 1; }
 
 have() { command -v -- "$1" >/dev/null 2>&1; }
+to() { local s=$1; shift; if have timeout; then timeout "$s" "$@"; else "$@"; fi; }
 temp() { local f=$DATA/.tmp.$$.$RANDOM; : >"$f" 2>/dev/null && printf %s "$f"; }
 cleanup() { rm -f -- "$DATA/.tmp.$$."* 2>/dev/null; }
 log() { printf "%(%F %T)T %s\n" -1 "$*" >>"$LOG" 2>/dev/null; }
-notify() { have notify-send || return 0; notify-send -a "$APP" -u "$1" -t "${5:-4000}" -i "${4:-}" -h string:x-canonical-private-synchronous:wallpaper "$2" "$3" 2>/dev/null || true; }
+notify() { have notify-send || return 0; to 5 notify-send -a "$APP" -u "$1" -t "${5:-4000}" -i "${4:-}" -h string:x-canonical-private-synchronous:wallpaper "$2" "$3" 2>/dev/null || true; }
 die() { log "FAIL: $1"; notify critical 壁纸切换失败 "$1" dialog-error 8000; printf "壁纸切换失败：%s\n" "$1" >&2; exit 1; }
-need() { local c; for c in "$@"; do have "$c" || die "缺少依赖：$c"; done; }
+
 
 trap cleanup EXIT
 trap "exit 130" INT TERM
@@ -51,7 +71,12 @@ trap "exit 130" INT TERM
 # 单实例：并发跑会互相覆盖 state/index；拿不到锁就安静退出，交给正在跑的实例
 if have flock; then
   exec {LOCK}>"$DATA/.lock" || { printf "无法打开 %s/.lock\n" "$DATA" >&2; exit 1; }
-  flock -w 20 "$LOCK" || { printf "另一个 wallpaper 正在运行，跳过\n" >&2; exit 0; }
+  _wait=5
+  case ${1:-} in
+    light | dark) _wait=${WALLPAPER_LOCK_WAIT_HOOK:-60} ;;
+    remove) _wait=30 ;;
+  esac
+  flock -w "${_wait}" "$LOCK" || { log "另一个 wallpaper 正在运行，跳过"; printf "另一个 wallpaper 正在运行，跳过\n" >&2; exit 0; }
 fi
 
 # 日志只留 400 行：先写临时文件再 mv，截断失败也不会丢原日志
@@ -63,7 +88,7 @@ fi
 # ImageMagick 只在真正处理图片时才强制，light / dark / remove 都不依赖它
 if have magick; then IM=(magick) ID=(magick identify)
 elif have convert && have identify; then IM=(convert) ID=(identify); fi
-im() { ((${#IM[@]})) || die "缺少 ImageMagick（magick 或 convert+identify）"; }
+im_ok() { ((${#IM[@]})); }
 
 # ---- 状态：name= / title= 两行，整文件原子重写 ----
 state_get() {
@@ -73,104 +98,273 @@ state_get() {
   return 1
 }
 state_set() { # k v [k v ...]
-  local f k v
+  local f k v i
+  local -a args=("$@")
+  local -A keys=()
+  for ((i = 0; i + 1 < ${#args[@]}; i += 2)); do keys[${args[i]}]=1; done
   f=$(temp) || return 1
-  { [[ -r $STATE ]] && while IFS="=" read -r k v; do
-      case " $* " in *" $k "*) continue ;; esac
-      printf "%s=%s\n" "$k" "$v"
-    done <"$STATE"
-    while (($#)); do printf "%s=%s\n" "$1" "$2"; shift 2; done
-  } >"$f" && mv -f -- "$f" "$STATE"
+  {
+    if [[ -r $STATE ]]; then
+      while IFS="=" read -r k v; do
+        [[ -v keys[$k] ]] && continue
+        printf "%s=%s\n" "$k" "$v"
+      done <"$STATE"
+    fi
+    for ((i = 0; i + 1 < ${#args[@]}; i += 2)); do printf "%s=%s\n" "${args[i]}" "${args[i+1]}"; done
+  } >"$f" && mv -f -- "$f" "$STATE" || { rm -f -- "$f"; return 1; }
 }
 index_get() { local n t; [[ -r $INDEX ]] || return 1; while IFS=$'\t' read -r n t; do [[ $n == "$1" ]] && { printf %s "$t"; return 0; }; done <"$INDEX"; return 1; }
+index_add() { # name title：重写整个索引，避免半行和重复
+  local n=$1 t=$2 f
+  f=$(temp) || return 1
+  { [[ -r $INDEX ]] && while IFS=$'\t' read -r k v; do [[ $k == "$n" ]] || printf "%s\t%s\n" "$k" "$v"; done <"$INDEX"; printf "%s\t%s\n" "$n" "$t"; } >"$f" && mv -f -- "$f" "$INDEX" || { rm -f -- "$f"; return 1; }
+}
+
+# ---- KDE 壁纸包：每张图一个包，面板显示一项，亮/暗图各占缩略图一半 ----
+# 包里的图片用相对符号链接指向 .light/.dark，脚本换代后包自动跟着变，不复制 4K 图。
+json() { local s=$1; s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}; printf %s "$s"; }
+pkg_name_ok() {
+  local n=$1
+  [[ $n && $n != */* && $n != . && $n != .. && $n != .* && $n != light && $n != dark && $n != state && $n != index.tsv && $n != last.log && $n != .lock && $n != *[[:cntrl:]]* ]]
+}
+pkg_sync() { # <name> [w h]：生成/更新包；尺寸优先用参数，其次 state，最后 identify
+  local name=$1 w=${2:-} h=${3:-} size d=$DATA/$1 l=$LIGHT/$1.jpg k=$DARK/$1.jpg title f
+  pkg_name_ok "$name" || return 1
+  [[ -s $l ]] || return 1
+  [[ -L $d ]] && return 1
+  if [[ ! $w || ! $h ]]; then
+    size=$(state_get size 2>/dev/null)
+    [[ $(state_get name 2>/dev/null) == "$name" && $size =~ ^([0-9]+)x([0-9]+)$ ]] && { w=${BASH_REMATCH[1]}; h=${BASH_REMATCH[2]}; }
+  fi
+  if [[ ! $w || ! $h ]] && im_ok; then
+    IFS=" " read -r w h <<<"$("${ID[@]}" -format "%w %h" -- "$l" 2>/dev/null)"
+  fi
+  [[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] || { log "无法确定尺寸，跳过壁纸包 $name"; return 1; }
+  size=${w}x${h}
+  title=$(index_get "$name" 2>/dev/null)
+  [[ $title ]] || { [[ $(state_get name 2>/dev/null) == "$name" ]] && title=$(state_get title 2>/dev/null); }
+  title=${title:-$name}
+  mkdir -p -- "$d/contents/images" "$d/contents/images_dark" || return 1
+  ln -sfn "../../../.light/$name.jpg" "$d/contents/images/$size.jpg" || return 1
+  if [[ -s $k ]]; then
+    ln -sfn "../../../.dark/$name.jpg" "$d/contents/images_dark/$size.jpg" || return 1
+  else
+    rm -f -- "$d/contents/images_dark/$size.jpg"
+  fi
+  for f in "$d/contents/images"/*; do [[ -e $f || -L $f ]] || continue; [[ $f == "$d/contents/images/$size.jpg" ]] || rm -f -- "$f"; done
+  for f in "$d/contents/images_dark"/*; do [[ -e $f || -L $f ]] || continue; [[ $f == "$d/contents/images_dark/$size.jpg" ]] || rm -f -- "$f"; done
+  f=$(temp) || return 1
+  printf '{\n  "KPlugin": {\n    "Id": "%s",\n    "Name": "%s",\n    "Description": "%s",\n    "Authors": [{"Name": "wallpaper"}]\n  },\n  "X-KDE-CrossFade": false\n}\n' \
+    "$(json "$name")" "$(json "$title")" "$(json "KDE 壁纸 · $size")" >"$f" || { rm -f -- "$f"; return 1; }
+  mv -f -- "$f" "$d/metadata.json" || { rm -f -- "$f"; return 1; }
+}
+pkg_remove() {
+  pkg_name_ok "$1" || return 1
+  local d=$DATA/$1
+  [[ -d $d && -f $d/metadata.json ]] || return 0
+  rm -rf -- "$d"
+}
+pkg_prune() { # 清掉没有对应原图的孤儿包
+  local d n
+  for d in "$DATA"/*/; do
+    [[ -d $d && -f $d/metadata.json ]] || continue
+    n=${d%/}; n=${n##*/}
+    [[ -s $LIGHT/$n.jpg || -s $DARK/$n.jpg ]] || pkg_remove "$n"
+  done
+}
+migrate_layout() { # 旧版 light/dark -> 隐藏目录 + 包；.packages-v1 标记只做一次
+  local old dest f n d need=0 ok=1
+  [[ -e $PKGVER ]] || need=1
+  for old in light dark; do
+    [[ -d $DATA/$old && ! -L $DATA/$old ]] || continue
+    dest=$DATA/.$old
+    mkdir -p -- "$dest" || continue
+    for f in "$DATA/$old"/*; do
+      [[ -e $f || -L $f ]] || continue
+      if [[ -e $dest/${f##*/} ]]; then
+        log "迁移冲突，保留 $dest/${f##*/}"
+      else
+        mv -f -- "$f" "$dest/" || { log "迁移失败 $f"; ok=0; }
+      fi
+    done
+    rmdir -- "$DATA/$old" 2>/dev/null || { log "旧目录未清空：$DATA/$old"; ok=0; }
+    need=1
+  done
+  ((need)) || return 0
+  for f in "$LIGHT"/*.jpg; do
+    [[ -e $f ]] || continue
+    n=${f##*/}; n=${n%.jpg}
+    # 旧库只有亮色的，迁移时补一张暗色，保证面板条目一开始就有明暗两版
+    if [[ ! -s $DARK/$n.jpg ]]; then
+      if im_ok; then
+        d=$(temp) || d=
+        if [[ -n ${d:-} ]] && "${IM[@]}" "$f" -strip -modulate "$MODULATE" -quality "$QUALITY" "${d}" && mv -f -- "${d}" "$DARK/$n.jpg"; then
+          :
+        else
+          [[ -n ${d:-} ]] && rm -f -- "${d}"
+          cp -f -- "$f" "$DARK/$n.jpg" || log "迁移时补暗色失败：$n"
+        fi
+      else
+        cp -f -- "$f" "$DARK/$n.jpg" || log "迁移时补暗色失败：$n"
+      fi
+    fi
+    pkg_sync "$n" >/dev/null 2>&1 || { log "壁纸包生成失败：$n"; ok=0; }
+  done
+  ((ok)) && : >"$PKGVER" 2>/dev/null
+  return 0
+}
 
 # ---- 当前亮/暗模式：darkman 优先，其次看 KDE 配色方案名 ----
 detect_mode() {
   local m=
-  have darkman && m=$(darkman get 2>/dev/null)
+  have darkman && m=$(to 2 darkman get 2>/dev/null)
   [[ $m == dark || $m == light ]] || {
     m=
-    have kreadconfig6 && m=$(kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)
-    [[ $m ]] || { have kreadconfig5 && m=$(kreadconfig5 --file kdeglobals --group General --key ColorScheme 2>/dev/null); }
+    have kreadconfig6 && m=$(to 3 kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)
+    [[ $m ]] || { have kreadconfig5 && m=$(to 3 kreadconfig5 --file kdeglobals --group General --key ColorScheme 2>/dev/null); }
   }
   [[ ${m,,} == *dark* ]] && printf dark || printf light
 }
 
 # ---- 图源：每行 名字<TAB>URL<TAB>标题 ----
-cand_bing() {
-  need curl jq
-  local -a mk; IFS=, read -ra mk <<<"$MKTS"
-  local mkt json base date title key
-  for mkt in $(shuf -e "${mk[@]}"); do
-    json=$(curl -fsS --max-time 15 --retry 2 --retry-delay 1 -A "$UA" "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=$mkt") || { log "bing[$mkt] 请求失败"; continue; }
-    jq -r '.images[]?|[.urlbase,(.startdate//""),(.copyright//"")]|@tsv' <<<"$json" | shuf |
-      while IFS=$'\t' read -r base date title; do
-        [[ $base ]] || continue
-        key=${base##*OHR.}
-        [[ $key == "$base" ]] && key=
-        key=${key%%[_?&]*}; key=${key//[^A-Za-z0-9._-]/}
-        printf "bing-%s-%s\t%s\t%s\n" "${date:-$(printf "%(%Y%m%d)T" -1)}" "${key:-${date:-$RANDOM}}" "https://www.bing.com${base}_UHD.jpg" "${title:-必应每日一图}"
-      done
+clean_text() { local s=$1; s=${s//$'\t'/ }; s=${s//$'\n'/ }; s=${s//$'\r'/ }; s=${s//\//-}; s=${s:0:120}; printf %s "$s"; }
+clean_name() { # 从 Bing 版权串取中文标题，去掉作者、路径分隔符和多余空白
+  local n=$1
+  n=${n%%(©*}; n=${n%%（©*}
+  n=${n%%，*}; n=${n%%,*}
+  n=${n//\//-}; n=${n//=/-}; n=${n//©/}
+  n=${n//[$'\t\n\r']/ }
+  n=${n#"${n%%[![:space:]]*}"}; n=${n%"${n##*[![:space:]]}"}
+  n=${n:0:60}
+  printf %s "${n:-壁纸-$RANDOM}"
+}
+clean_title() { local s=$1; s=${s#File:}; s=${s%.*}; clean_name "$s"; }
+shuffle() { # 原地打乱数组：shuffle 数组名
+  local -n _arr=$1
+  local i j t n=${#_arr[@]}
+  for ((i = n - 1; i > 0; i--)); do
+    j=$((RANDOM % (i + 1)))
+    t=${_arr[i]}; _arr[i]=${_arr[j]}; _arr[j]=$t
   done
 }
-cand_wallhaven() {
-  need curl jq
-  local json id path res
-  json=$(curl -fsS --connect-timeout 6 --max-time 20 --retry 2 -A "$UA" "https://wallhaven.cc/api/v1/search?categories=100&purity=100&sorting=random&atleast=3840x2160&ratios=16x9") || { log "wallhaven 请求失败"; return 0; }
-  jq -r '.data[]?|[.id,.path,(.resolution//"")]|@tsv' <<<"$json" |
-    while IFS=$'\t' read -r id path res; do
-      [[ $path ]] && printf "wallhaven-%s\t%s\t%s\n" "$id" "$path" "Wallhaven ${res:-原图}"
-    done
+cand_bing() {
+  have curl && have jq || { log "bing 缺少 curl 或 jq"; return 0; }
+  local json base title name
+  json=$(to 12 "${CURL[@]}" "https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=$MKT" 2>/dev/null) || { log "bing 请求失败"; return 0; }
+  while IFS=$'\t' read -r base title; do
+    [[ $base ]] || continue
+    name=$(clean_name "$title")
+    printf "%s\t%s\t%s\n" "$name" "https://www.bing.com${base}_UHD.jpg" "${title:-必应每日一图}"
+  done < <(jq -r '.images[]?|[.urlbase,(.copyright//"")]|@tsv' <<<"$json" 2>/dev/null)
 }
-cand_picsum() { need curl; printf "picsum-%s\t%s\t%s\n" "$(printf "%(%Y%m%d-%H%M%S)T" -1)" "https://picsum.photos/3840/2160" "Picsum 随机摄影"; }
+cand_wallhaven() {
+  have curl && have jq || { log "wallhaven 缺少 curl 或 jq"; return 0; }
+  local json id path res
+  json=$(to 12 "${CURL[@]}" "https://wallhaven.cc/api/v1/search?categories=100&purity=100&sorting=random&atleast=3840x2160&ratios=16x9" 2>/dev/null) || { log "wallhaven 请求失败"; return 0; }
+  while IFS=$'\t' read -r id path res; do
+    [[ $path ]] && printf "%s\t%s\t%s\n" "壁纸-$id" "$path" "Wallhaven ${res:-原图}"
+  done < <(jq -r '.data[]?|[.id,.path,(.resolution//"")]|@tsv' <<<"$json" 2>/dev/null)
+}
+cand_wikimedia() {
+  have curl && have jq || { log "wikimedia 缺少 curl 或 jq"; return 0; }
+  local json pageid title url
+  json=$(to 15 "${CURL[@]}" "https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=Category%3AFeatured_pictures_on_Wikimedia_Commons&gcmtype=file&gcmlimit=50&prop=imageinfo&iiprop=url%7Cextmetadata&iiurlwidth=3840&format=json&formatversion=2" 2>/dev/null) || { log "wikimedia 请求失败"; return 0; }
+  while IFS=$'\t' read -r pageid title url; do
+    [[ $url ]] || continue
+    [[ ${title,,} =~ \.(jpe?g|png|webp)$ ]] || continue
+    title=$(clean_title "$title")
+    printf "%s\t%s\t%s\n" "维基-$pageid" "$url" "${title:-Wikimedia 精选}"
+  done < <(jq -r '.query.pages[]? | [(.pageid|tostring), .title, (.imageinfo[0].thumburl // .imageinfo[0].url // "")] | @tsv' <<<"$json" 2>/dev/null)
+}
+cand_picsum() {
+  have curl || { log "picsum 缺少 curl"; return 0; }
+  local seed="p$RANDOM$RANDOM"
+  printf "%s\t%s\t%s\n" "随机摄影-$seed" "https://picsum.photos/seed/$seed/3840/2160" "Picsum 随机摄影"
+}
 
-download() { # <url> <out>：UHD 失败自动退到 1080p
-  curl -fsSL --max-time 120 --retry 2 --retry-delay 1 -A "$UA" -o "$2" -- "$1" && [[ -s $2 ]] && return 0
-  [[ $1 == *_UHD.jpg ]] && curl -fsSL --max-time 120 --retry 2 -A "$UA" -o "$2" -- "${1%_UHD.jpg}_1920x1080.jpg" && [[ -s $2 ]] && return 0
+download() { # <url> <out> [秒]：UHD 失败自动退到 1080p；低速连接尽快放弃
+  local t=${3:-35} end left
+  end=$((SECONDS + t))
+  "${CURL[@]}" --max-time "$t" --speed-limit 30000 --speed-time 10 -o "$2" -- "$1" && [[ -s $2 ]] && return 0
+  if [[ $1 == *_UHD.jpg ]] && ((SECONDS < end)); then
+    left=$((end - SECONDS)); ((left < 5)) && left=5
+    "${CURL[@]}" --max-time "$left" --speed-limit 30000 --speed-time 10 -o "$2" -- "${1%_UHD.jpg}_1920x1080.jpg" && [[ -s $2 ]] && return 0
+  fi
   return 1
 }
 
 # ---- 落盘：JPEG 原件直搬，其它格式转高质量 JPEG；亮/暗都先写临时文件再原子替换 ----
 commit() { # <tmp> <name> <title> <fmt> <w> <h>
   local tmp=$1 name=$2 title=$3 fmt=$4 w=$5 h=$6 light=$LIGHT/$2.jpg dark=$DARK/$2.jpg f
-  im
-  [[ $fmt ]] || fmt=$("${ID[@]}" -format "%m" -- "$tmp" 2>/dev/null)
+  title=$(clean_text "$title"); [[ -n $title ]] || title=$name
   if [[ ${fmt,,} == jpeg ]]; then
-    mv -f -- "$tmp" "$light" || die "写入 $light 失败"
+    mv -f -- "$tmp" "$light" || { log "写入 $light 失败"; return 1; }
   else
-    f=$(temp) || die "无法创建临时文件"
-    "${IM[@]}" "$tmp" -auto-orient -strip -quality "$QUALITY" "$f" && mv -f -- "$f" "$light" || die "转换 $name 失败"
+    im_ok || { log "转换 $name 需要 ImageMagick"; return 1; }
+    f=$(temp) || { log "无法创建临时文件"; return 1; }
+    if "${IM[@]}" "$tmp" -auto-orient -strip -quality "$QUALITY" "$f" && mv -f -- "$f" "$light"; then :; else rm -f -- "$f"; log "转换 $name 失败"; return 1; fi
   fi
-  f=$(temp) || die "无法创建临时文件"
-  "${IM[@]}" "$light" -strip -modulate "$MODULATE" -quality "$QUALITY" "$f" && mv -f -- "$f" "$dark" || die "生成暗色版 $name 失败"
-  index_get "$name" >/dev/null || printf "%s\t%s\n" "$name" "$title" >>"$INDEX"
-  NAME=$name TITLE=$title SIZE=
-  [[ $w && $h ]] && SIZE=${w}x${h}
+  # 新图落盘后总是重建暗色版，避免旧 .dark 与新 .light 不匹配
+  if im_ok; then
+    f=$(temp) || f=
+    if [[ -n ${f:-} ]] && "${IM[@]}" "$light" -strip -modulate "$MODULATE" -quality "$QUALITY" "$f" && mv -f -- "$f" "$dark"; then
+      :
+    else
+      [[ -n ${f:-} ]] && rm -f -- "$f"
+      cp -f -- "$light" "$dark" || log "生成暗色失败 $name"
+    fi
+  else
+    cp -f -- "$light" "$dark" || log "生成暗色失败 $name"
+  fi
+  index_add "$name" "$title" || log "index 写入失败 $name"
+  NAME=$name TITLE=$title SIZE=${w}x${h}
+  if pkg_sync "$name" "$w" "$h" >/dev/null 2>&1; then PKG_READY=$name; else log "壁纸包生成失败 $name"; fi
   log "已保存 $name（$title）"
+  return 0
 }
 
 new_wallpaper() {
-  local src=${1:-auto} g name url title w h fmt tmp
-  local -a gens
+  local src=${1:-auto} g line name url title w h fmt tmp left deadline
+  local -a gens=() lines=()
   case $src in
-    bing) gens=(cand_bing) ;; wallhaven) gens=(cand_wallhaven) ;; picsum) gens=(cand_picsum) ;;
-    auto) gens=(cand_bing cand_picsum) ;;
-    *) die "未知图源：$src（auto / bing / wallhaven / picsum）" ;;
+    auto)
+      if [[ -n ${WALLPAPER_SOURCES:-} ]]; then
+        IFS=, read -r -a gens <<<"${WALLPAPER_SOURCES// /}"
+      else
+        gens=(bing wallhaven picsum wikimedia)
+      fi
+      ;;
+    bing | wallhaven | picsum | wikimedia) gens=("$src") ;;
+    *) log "未知图源：$src"; return 1 ;;
   esac
-  im
-  tmp=$(temp) || die "无法创建临时文件"
+  have curl || { log "缺少 curl，跳过网络源"; return 1; }
+  im_ok || { log "缺少 ImageMagick，无法校验新图"; return 1; }
+  shuffle gens
+  deadline=$((SECONDS + ${WALLPAPER_TIMEOUT:-45}))
+  tmp=$(temp) || { log "无法创建临时文件"; return 1; }
   for g in "${gens[@]}"; do
-    while IFS=$'\t' read -r name url title; do
+    ((SECONDS < deadline)) || break
+    declare -F "cand_$g" >/dev/null 2>&1 || { log "未知图源：$g"; continue; }
+    mapfile -t lines < <("cand_$g")
+    ((${#lines[@]})) || { log "$g 没有候选"; continue; }
+    shuffle lines
+    for line in "${lines[@]}"; do
+      ((SECONDS < deadline)) || break
+      IFS=$'\t' read -r name url title <<<"$line"
       [[ $name && $url ]] || continue
+      pkg_name_ok "$name" || { log "文件名不安全，跳过：$name"; continue; }
       [[ -s $LIGHT/$name.jpg ]] && { log "已在库中，跳过 $name"; continue; }
-      download "$url" "$tmp" || { log "下载失败 $url"; continue; }
+      left=$((deadline - SECONDS)); ((left < 5)) && left=5
+      download "$url" "$tmp" "$left" || { log "下载失败或超时 $url"; continue; }
       IFS=" " read -r fmt w h <<<"$("${ID[@]}" -format "%m %w %h" -- "$tmp" 2>/dev/null)"
       [[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] || { log "不是有效图片 $url"; continue; }
       ((w >= 1600)) || { log "分辨率过低 ${w}px，丢弃 $name"; continue; }
-      commit "$tmp" "$name" "$title" "$fmt" "$w" "$h"
+      commit "$tmp" "$name" "$title" "$fmt" "$w" "$h" || { log "保存失败 $name"; continue; }
+      NOTE="$g · "
       return 0
-    done < <("$g")
+    done
   done
+  rm -f -- "$tmp"
   return 1
 }
 
@@ -196,11 +390,16 @@ for q in qdbus6 qdbus-qt6 qdbus-qt5 qdbus; do have "$q" && { QDBUS=$q; break; };
 
 wait_plasma() {
   [[ -n $QDBUS ]] || return 0
-  "$QDBUS" org.kde.plasmashell >/dev/null 2>&1 && return 0
-  have pgrep && ! pgrep -x plasmashell >/dev/null 2>&1 && { log "plasmashell 未运行"; return 1; }
-  local i
-  for i in {1..20}; do sleep 1; "$QDBUS" org.kde.plasmashell >/dev/null 2>&1 && return 0; done
-  log "plasmashell 20s 内未就绪"; return 1
+  local limit=20 end
+  # 登录初期 plasmashell 往往还没起：多等一会儿，避免把正常启动误报成“切换失败”
+  ((BOOT)) && limit=90
+  end=$((SECONDS + limit))
+  while ((SECONDS < end)); do
+    to 3 "$QDBUS" org.kde.plasmashell >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  log "plasmashell ${limit}s 内未就绪"
+  return 1
 }
 
 uri() { # 纯 bash 的 RFC3986 编码：保留 unreserved 与 /，省掉 jq 依赖
@@ -213,36 +412,56 @@ uri() { # 纯 bash 的 RFC3986 编码：保留 unreserved 与 /，省掉 jq 依�
 }
 
 apply() { # <light|dark>：写成功后才更新 state，失败时 state 仍指向屏幕上那张
-  local mode=$1 name=${NAME:-} img res t rc=1 enc js d
+  local mode=$1 name=${NAME:-} img res t full rc=1 enc js d ready=0
   [[ -n $name ]] || name=$(state_get name)
   [[ -n $name ]] || { log "state 中没有当前壁纸"; return 1; }
-  img=$DATA/$mode/$name.jpg
+  img=$LIGHT/$name.jpg
+  [[ $mode == dark ]] && img=$DARK/$name.jpg
   if [[ $mode == dark && ! -s $img && -s $LIGHT/$name.jpg ]]; then
-    im; d=$(temp) || return 1
-    "${IM[@]}" "$LIGHT/$name.jpg" -strip -modulate "$MODULATE" -quality "$QUALITY" "$d" && mv -f -- "$d" "$img" || { log "补生成暗色版失败"; return 1; }
+    if im_ok; then
+      d=$(temp) || return 1
+      if "${IM[@]}" "$LIGHT/$name.jpg" -strip -modulate "$MODULATE" -quality "$QUALITY" "$d" && mv -f -- "$d" "$img"; then
+        :
+      else
+        rm -f -- "$d"
+        cp -f -- "$LIGHT/$name.jpg" "$img" || { log "补生成暗色版失败"; return 1; }
+        NOTE+="暗色未压暗 · "
+      fi
+    else
+      cp -f -- "$LIGHT/$name.jpg" "$img" || { log "补生成暗色版失败"; return 1; }
+      NOTE+="暗色未压暗 · "
+    fi
   fi
   [[ -s $img ]] || { log "图片不存在：$img"; return 1; }
-  wait_plasma || return 1
+  if [[ ${PKG_READY:-} != "$name" ]]; then
+    if pkg_sync "$name" >/dev/null 2>&1; then PKG_READY=$name; else log "壁纸包生成失败 $name"; fi
+  fi
+  wait_plasma && ready=1
   enc=$(uri "$img")
   IFS= read -r -d "" js <<EOF || :
 var img = "file://$enc";
 var ds = desktops();
-for (var i = 0; i < ds.length; i++) { if (ds[i].wallpaperPlugin !== "org.kde.image") { ds[i].wallpaperPlugin = "org.kde.image"; ds[i].currentConfigGroup = ["Wallpaper","org.kde.image","General"]; ds[i].writeConfig("FillMode", 2); } ds[i].currentConfigGroup = ["Wallpaper","org.kde.image","General"]; ds[i].writeConfig("Image", img); }
+for (var i = 0; i < ds.length; i++) { if (ds[i].wallpaperPlugin !== "org.kde.image") { ds[i].wallpaperPlugin = "org.kde.image"; } ds[i].currentConfigGroup = ["Wallpaper","org.kde.image","General"]; ds[i].writeConfig("FillMode", 2); ds[i].writeConfig("Image", img); }
 EOF
-  if [[ -n $QDBUS ]]; then
-    "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$js" >/dev/null 2>&1 && rc=0 || rc=$?
+  if ((ready)) && [[ -n $QDBUS ]]; then
+    to 10 "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$js" >/dev/null 2>&1 && rc=0 || rc=$?
   fi
   if ((rc)) && have plasma-apply-wallpaperimage; then
     log "qdbus 失败，改用 plasma-apply-wallpaperimage"
-    plasma-apply-wallpaperimage "$img" >/dev/null 2>&1 && rc=0 || rc=$?
+    to 10 plasma-apply-wallpaperimage "$img" >/dev/null 2>&1 && rc=0 || rc=$?
   fi
-  ((rc)) && { log "壁纸写入失败 rc=$rc"; return 1; }
-  t=${TITLE:-$(state_get title)}; t=${t%% (*}
-  # 尺寸只用于通知文案：优先用 state/commit 缓存，别为一行字多开一次 ImageMagick（约 85ms）
+  if ((rc)); then
+    log "壁纸写入失败 rc=$rc"
+    ((ready)) || return 2
+    return 1
+  fi
+  full=${TITLE:-}
+  [[ $full ]] || { [[ $(state_get name 2>/dev/null) == "$name" ]] && full=$(state_get title 2>/dev/null); }
+  full=${full:-$name}; t=${full%% (*}
   res=${SIZE:-}
-  [[ -z $res && $(state_get name) == "$name" ]] && res=$(state_get size)
-  if [[ ${WALLPAPER_QUIET:-0} != 1 && -z $res ]] && ((${#ID[@]})); then res=$("${ID[@]}" -format "%wx%h" -- "$img" 2>/dev/null); fi
-  if [[ -n $res ]]; then state_set name "$name" title "${t:-$name}" size "$res"; else state_set name "$name" title "${t:-$name}"; fi
+  [[ -z $res && $(state_get name 2>/dev/null) == "$name" ]] && res=$(state_get size 2>/dev/null)
+  if [[ -z $res ]] && im_ok; then res=$("${ID[@]}" -format "%wx%h" -- "$img" 2>/dev/null); fi
+  state_set name "$name" title "$full" size "$res" || log "state 写入失败"
   log "已应用 $mode -> $img"
   [[ ${WALLPAPER_QUIET:-0} == 1 ]] && return 0
   notify low 壁纸已切换 "${NOTE}$([[ $mode == dark ]] && printf 暗色版 || printf 亮色版) · ${t:-$name}${res:+ · $res}" "$img" 3500
@@ -251,29 +470,51 @@ EOF
 
 # ---- 清理：按 mtime 保留最近 N 组，当前壁纸永不被删 ----
 remove() {
-  local keep=${1:-$KEEP} cur n=0 f k t
+  local keep=${1:-$KEEP} cur f k t line n=0 seen=0
   [[ $keep =~ ^[0-9]+$ ]] || die "remove 需要数字，例如 remove 30"
   cur=$(state_get name)
   local -a old=()
-  mapfile -t old < <(ls -1t -- "$LIGHT" 2>/dev/null | tail -n +$((keep + 1)))
-  for f in "${old[@]}"; do
-    [[ $f == *.jpg && ${f%.jpg} != "$cur" ]] || continue
-    rm -f -- "$LIGHT/$f" "$DARK/$f" && ((++n))
+  mapfile -t old < <(find "$LIGHT" -maxdepth 1 -type f -name '*.jpg' -printf '%T@\t%f\n' 2>/dev/null | sort -rn)
+  for line in "${old[@]}"; do
+    IFS=$'\t' read -r _ f <<<"$line"
+    [[ $f == *.jpg ]] || continue
+    k=${f%.jpg}
+    if ((seen < keep)); then ((++seen)); continue; fi
+    [[ $k == "$cur" ]] && continue
+    rm -f -- "$LIGHT/$f" "$DARK/$f" && { pkg_remove "$k"; ((++n)); }
   done
-  f=$(temp) && { while IFS=$'\t' read -r k t; do [[ -s $LIGHT/$k.jpg ]] && printf "%s\t%s\n" "$k" "$t"; done <"$INDEX" >"$f" 2>/dev/null; mv -f -- "$f" "$INDEX"; }
+  f=$(temp) && { [[ -r $INDEX ]] && while IFS=$'\t' read -r k t; do [[ -s $LIGHT/$k.jpg ]] && printf "%s\t%s\n" "$k" "$t"; done <"$INDEX" >"$f"; mv -f -- "$f" "$INDEX"; } || { [[ -n ${f:-} ]] && rm -f -- "$f"; log "index 重写失败"; }
+  pkg_prune
   rm -f -- "$DATA"/dl-*.img "$DATA"/.tmp.* 2>/dev/null
   printf "已删除 %d 组，保留最近 %s 组（当前壁纸始终保留）\n" "$n" "$keep"
 }
 
+migrate_layout
 
 case ${1:-} in
   light | dark)
     mode=$1; NAME=$(state_get name); TITLE=$(state_get title)
-    [[ -n $NAME && ( -s $LIGHT/$NAME.jpg || -s $DARK/$NAME.jpg ) ]] || { log "当前壁纸缺失，改为取新图"; new_wallpaper auto || pick_local || die "取图失败，本地库为空"; }
+    if [[ -z $NAME || ( ! -s $LIGHT/$NAME.jpg && ! -s $DARK/$NAME.jpg ) ]]; then
+      log "当前壁纸缺失，尝试本地库"
+      pick_local || new_wallpaper auto || die "取图失败，本地库为空"
+    elif [[ $mode == light && ! -s $LIGHT/$NAME.jpg ]]; then
+      log "亮色原图缺失，取新图"
+      new_wallpaper auto || pick_local || die "亮色原图缺失且取图失败"
+    fi
     ;;
-  new | --new | -n) new_wallpaper "${2:-auto}" || pick_local || die "图源 ${2:-auto} 取图失败，本地库为空"; mode=$(detect_mode) ;;
+  new | --new | -n)
+    src=${2:-auto}
+    case $src in auto | bing | wallhaven | picsum | wikimedia) ;; *) printf "未知图源：%s\n" "$src" >&2; exit 2 ;; esac
+    new_wallpaper "$src" || pick_local || die "图源 $src 取图失败，本地库为空"
+    mode=$(detect_mode)
+    ;;
   remove) remove "${2:-$KEEP}"; exit 0 ;;
   "") new_wallpaper auto || pick_local || die "所有图源都失败（网络不通且本地库为空）"; mode=$(detect_mode) ;;
 esac
-apply "$mode" || die "无法写入 KDE 壁纸（plasmashell 未就绪，或缺 qdbus / plasma-apply-wallpaperimage）"
+apply "$mode" || {
+  rc=$?
+  # 启动阶段 plasmashell 还没就绪：等过了仍不行就静默跳过，不弹失败通知
+  ((rc == 2 && BOOT)) && { log "启动阶段跳过失败通知（rc=2）"; exit 0; }
+  die "无法写入 KDE 壁纸（plasmashell 未就绪，或缺 qdbus / plasma-apply-wallpaperimage）"
+}
 exit 0
